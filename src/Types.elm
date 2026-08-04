@@ -348,6 +348,10 @@ initBodies =
     initBodiesBoxCastle
 
 
+
+-- |> List.map (Tuple.mapSecond Physics.sleep)
+
+
 initBodiesBoxCastle : List ( Id, Physics.Body )
 initBodiesBoxCastle =
     List.concat

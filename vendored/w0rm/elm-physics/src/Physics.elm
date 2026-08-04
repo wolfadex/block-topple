@@ -7,6 +7,7 @@ module Physics exposing
     , frame, interpolatedFrame, originPoint, velocity, angularVelocity, velocityAt
     , centerOfMass, mass
     , raycast, applyForce, applyImpulse, applyTorque, applyAngularImpulse
+    , isSleeping, sleep, wake
     , dynamic, static, kinematic
     , setVelocityTo, setAngularVelocityTo, scaleMassTo
     , damp, lock, applyInverseInertia, angularAccelerationFromTorque, angularVelocityDeltaFromAngularImpulse
@@ -44,6 +45,14 @@ module Physics exposing
 # Interaction
 
 @docs raycast, applyForce, applyImpulse, applyTorque, applyAngularImpulse
+
+
+# Sleeping
+
+A body at rest for one second falls asleep and is skipped by the simulation
+until disturbed. This is automatic; these functions let you override it.
+
+@docs isSleeping, sleep, wake
 
 
 # Composite bodies
@@ -320,6 +329,7 @@ moveTo point3d (Types.Body body) =
         , invInertiaWorld = body.invInertiaWorld
         , linearLock = body.linearLock
         , angularLock = body.angularLock
+        , sleepTime = 0
         }
 
 
@@ -366,6 +376,7 @@ translateBy vector3d (Types.Body body) =
         , invInertiaWorld = body.invInertiaWorld
         , linearLock = body.linearLock
         , angularLock = body.angularLock
+        , sleepTime = 0
         }
 
 
@@ -430,6 +441,7 @@ rotateAround axis angle (Types.Body body) =
                 body.invInertiaWorld
         , linearLock = body.linearLock
         , angularLock = body.angularLock
+        , sleepTime = 0
         }
 
 
@@ -494,6 +506,7 @@ place frame3d (Types.Body body) =
                 body.invInertiaWorld
         , linearLock = body.linearLock
         , angularLock = body.angularLock
+        , sleepTime = 0
         }
 
 
@@ -591,7 +604,7 @@ onEarth : Config id
 onEarth =
     { gravity = Vector3d.gees 0 0 -1
     , duration = Duration.seconds (1 / 60)
-    , solverIterations = 20
+    , solverIterations = 10
     , contacts = emptyContacts
     , constrain = \_ -> Nothing
     , collide = \_ _ -> True
@@ -603,7 +616,7 @@ onEarth =
     onEarth =
         { gravity = Vector3d.gees 0 0 -1
         , duration = Duration.seconds (1 / 60)
-        , solverIterations = 20
+        , solverIterations = 10
         , contacts = emptyContacts
         , constrain = \_ -> Nothing
         , collide = \_ _ -> True
@@ -613,7 +626,7 @@ onEarth =
 
   - `duration` — set to `Duration.seconds (1 / 60)` for 60 fps
 
-  - `solverIterations` — balance between precision and performance, 20 is a sweet spot
+  - `solverIterations` — balance between precision and performance, 10 is a sweet spot
 
   - `contacts` — pass [Contacts](#Contacts) from the previous frame for warm starting, or leave as default for cold start
 
@@ -941,6 +954,87 @@ applyAngularImpulse angularImpulse ((Types.Body body) as original) =
         original
 
 
+{-| Check if a body is asleep. A sleeping body holds its pose exactly and
+costs almost nothing to simulate. It wakes when disturbed: through any
+of the mutators on this page, or by contact with a moving body.
+
+Only dynamic bodies sleep — always `False` for static and kinematic bodies,
+which are not simulated to begin with.
+
+-}
+isSleeping : Body -> Bool
+isSleeping (Types.Body body) =
+    body.sleepTime - Const.sleepTimeLimit > 0
+
+
+{-| Put a dynamic body to sleep immediately, dropping its velocities and
+pending forces. Useful to spawn a scene already at rest, skipping the
+second of simulation it would take to settle. Sleep is only held while
+the body is supported — a body slept in mid-air wakes and falls on the
+next simulation step. Has no effect on static and kinematic bodies.
+-}
+sleep : Body -> Body
+sleep ((Types.Body body) as original) =
+    if body.kindInt == 2 then
+        Types.Body
+            { id = body.id
+            , kindInt = body.kindInt
+            , transform3d = body.transform3d
+            , centerOfMassTransform3d = body.centerOfMassTransform3d
+            , velocity = Vec3.zero
+            , angularVelocity = Vec3.zero
+            , mass = body.mass
+            , geometry = body.geometry
+            , worldShapesWithMaterials = body.worldShapesWithMaterials
+            , force = Vec3.zero
+            , torque = Vec3.zero
+            , linearDamping = body.linearDamping
+            , angularDamping = body.angularDamping
+            , invMass = body.invMass
+            , invInertia = body.invInertia
+            , invInertiaWorld = body.invInertiaWorld
+            , linearLock = body.linearLock
+            , angularLock = body.angularLock
+            , sleepTime = Const.maxNumber
+            }
+
+    else
+        original
+
+
+{-| Wake a sleeping body, restarting its rest timer. Applying forces or
+setting velocities wakes a body too — use `wake` to disturb a body without
+otherwise changing it, e.g. every frame to keep it from ever sleeping.
+-}
+wake : Body -> Body
+wake ((Types.Body body) as original) =
+    if body.sleepTime > 0 then
+        Types.Body
+            { id = body.id
+            , kindInt = body.kindInt
+            , transform3d = body.transform3d
+            , centerOfMassTransform3d = body.centerOfMassTransform3d
+            , velocity = body.velocity
+            , angularVelocity = body.angularVelocity
+            , mass = body.mass
+            , geometry = body.geometry
+            , worldShapesWithMaterials = body.worldShapesWithMaterials
+            , force = body.force
+            , torque = body.torque
+            , linearDamping = body.linearDamping
+            , angularDamping = body.angularDamping
+            , invMass = body.invMass
+            , invInertia = body.invInertia
+            , invInertiaWorld = body.invInertiaWorld
+            , linearLock = body.linearLock
+            , angularLock = body.angularLock
+            , sleepTime = 0
+            }
+
+    else
+        original
+
+
 {-| Replace the linear velocity of a body. Works on both [dynamic](#dynamic)
 and [kinematic](#kinematic) bodies.
 
@@ -983,6 +1077,7 @@ setVelocityTo newVelocity ((Types.Body body) as original) =
             , invInertiaWorld = body.invInertiaWorld
             , linearLock = body.linearLock
             , angularLock = body.angularLock
+            , sleepTime = 0
             }
 
 
@@ -1014,6 +1109,7 @@ setAngularVelocityTo newAngularVelocity ((Types.Body body) as original) =
             , invInertiaWorld = body.invInertiaWorld
             , linearLock = body.linearLock
             , angularLock = body.angularLock
+            , sleepTime = 0
             }
 
 
@@ -1056,15 +1152,17 @@ scaleMassTo desiredMass ((Types.Body body) as original) =
             , invInertiaWorld = Transform3d.invertedInertiaRotateIn body.transform3d newInvInertia
             , linearLock = body.linearLock
             , angularLock = body.angularLock
+            , sleepTime = 0
             }
 
     else
         original
 
 
-{-| Set linear and angular damping, in order to decrease velocity over time.
-These parameters specify the proportion of velocity lost per second.
-Values are clamped to [0, 1]. Default: 0.01 for both.
+{-| Set linear and angular damping, in order to decrease velocity over time —
+e.g. to fake drag in air or water. These parameters specify the proportion of
+velocity lost per second. Values are clamped to [0, 1]. Default: 0 for both —
+bodies keep their momentum until contact friction takes it.
 -}
 damp : { linear : Float, angular : Float } -> Body -> Body
 damp { linear, angular } (Types.Body body) =
@@ -1087,6 +1185,7 @@ damp { linear, angular } (Types.Body body) =
         , invInertiaWorld = body.invInertiaWorld
         , linearLock = body.linearLock
         , angularLock = body.angularLock
+        , sleepTime = 0
         }
 
 

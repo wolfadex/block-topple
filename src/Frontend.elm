@@ -479,6 +479,15 @@ updateGame feModel msg model =
         Tick delta ->
             Tuple.mapFirst
                 (\gm ->
+                    let
+                        _ =
+                            case List.filter (\( _, b ) -> Physics.isSleeping b) gm.bodies of
+                                [] ->
+                                    0
+
+                                areSleeping ->
+                                    Debug.log "areSleeping" (List.length areSleeping)
+                    in
                     { feModel
                         | page = InGame (updateCamera delta gm)
                     }
